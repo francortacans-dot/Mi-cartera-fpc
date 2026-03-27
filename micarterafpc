@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="night">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Mi Cartera | Inversiones</title>
+
+<script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-auth-compat.js"></script>
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@3.9.4/dist/full.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;700&display=swap" rel="stylesheet">
+
+<style>
+  body { font-family: 'IBM Plex Sans', sans-serif; background-color: #0b0f1a; color: #94a3b8; }
+  .card-pro { background: #161d2d; border: 1px solid rgba(255,255,255,0.05); }
+  .hidden { display: none; }
+  .category-row { background: rgba(56, 189, 248, 0.05); color: #38bdf8; font-weight: 800; font-size: 0.65rem; letter-spacing: 0.15em; }
+  @media (max-width: 640px) {
+    .desktop-only { display: none; }
+    .sticky-nav { position: fixed; bottom: 0; left: 0; width: 100%; background: #0b0f1a; border-top: 1px solid #334155; display: flex; justify-content: space-around; padding: 0.75rem; z-index: 100; }
+  }
+</style>
+</head>
+
+<body class="min-h-screen">
+
+  <div id="login-screen" class="flex items-center justify-center min-h-screen p-4">
+    <div class="card-pro p-8 rounded-3xl w-full max-w-sm text-center shadow-2xl">
+      <h1 class="text-2xl font-black text-white mb-6 uppercase tracking-tighter italic">Mi Cartera</h1>
+      
+      <div class="flex flex-col gap-3">
+        <input id="auth-email" type="email" placeholder="Email" class="input input-bordered w-full bg-slate-800 text-sm" />
+        <input id="auth-pass" type="password" placeholder="Contraseña (mín. 6 carac.)" class="input input-bordered w-full bg-slate-800 text-sm" />
+        
+        <button onclick="login()" class="btn btn-primary w-full uppercase text-xs font-bold">Entrar</button>
+        
+        <div class="flex flex-col gap-2 mt-2">
+            <button onclick="register()" class="btn btn-outline btn-xs w-full opacity-60">Crear Cuenta Nueva</button>
+            <button onclick="forgotPassword()" class="btn btn-link btn-xs text-[10px] text-slate-500 no-underline">¿Olvidaste tu contraseña?</button>
+        </div>
+      </div>
+      
+      <p id="auth-error" class="text-error text-[10px] mt-6 uppercase font-bold tracking-tight"></p>
+    </div>
+  </div>
+
+  <div id="app-screen" class="hidden pb-24">
+    <div class="container mx-auto p-4 max-w-6xl">
+      <header class="flex justify-between items-center mb-6">
+        <div>
+          <h1 class="text-xl font-bold text-white uppercase tracking-tighter">Mi Cartera</h1>
+          <p id="user-display" class="text-[9px] font-mono text-primary italic uppercase"></p>
+        </div>
+        <button onclick="firebase.auth().signOut()" class="btn btn-xs btn-ghost opacity-40 hover:opacity-100">Cerrar Sesión</button>
+      </header>
+
+      <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-8 text-center">
+        <div class="card-pro p-4 rounded-xl border-t-2 border-primary col-span-2 md:col-span-1">
+          <div class="text-[8px] uppercase font-bold text-slate-500 mb-1">Efectivo Libre</div>
+          <div class="flex items-center justify-center text-white font-mono font-bold text-lg">
+            <span class="mr-1 text-slate-500 text-xs">U$D</span>
+            <input id="cash-available" type="number" step="0.01" class="bg-transparent w-24 outline-none text-center" value="0" onchange="syncToFirebase()" />
+          </div>
+        </div>
+        <div class="card-pro p-4 rounded-xl"><div class="text-[8px] uppercase font-bold text-slate-500 mb-1">Invertido</div><div id="total-assets" class="text-sm font-mono font-bold text-white">0.00</div></div>
+        <div class="card-pro p-4 rounded-xl"><div class="text-[8px] uppercase font-bold text-slate-500 mb-1">PNL Realizado</div><div id="total-profit" class="text-sm font-mono font-bold">0.00</div></div>
+        <div class="card-pro p-4 rounded-xl"><div class="text-[8px] uppercase font-bold text-slate-500 mb-1">Rendimiento %</div><div id="total-perc" class="text-sm font-mono font-bold">0.00%</div></div>
+        <div class="card-pro p-4 rounded-xl bg-blue-500/5 col-span-2 md:col-span-1 border border-primary/20 italic">
+          <div class="text-[8px] uppercase font-bold text-primary mb-1">Patrimonio Total</div>
+          <div id="total-combined" class="text-lg font-mono font-bold text-white">0.00</div>
+        </div>
+      </div>
+
+      <div class="desktop-only card-pro rounded-xl overflow-hidden">
+        <table class="table w-full border-separate border-spacing-0">
+          <thead><tr class="text-slate-500 uppercase text-[8px] tracking-widest border-none">
+            <th class="pl-6">Activo</th><th class="text-center">Cant. × PPC</th><th class="text-center">NYSE</th><th class="text-right pr-6">PNL / Peso</th>
+          </tr></thead>
+          <tbody id="portfolio-body-desktop" class="font-mono text-xs text-white"></tbody>
+        </table>
+      </div>
+      
+      <div id="portfolio-body-mobile" class="md:hidden flex flex-col gap-3"></div>
+    </div>
+
+    <nav class="sticky-nav md:hidden">
+      <button onclick="updatePrices()" class="flex flex-col items-center gap-1 text-slate-400">
+          <span class="text-lg">↻</span><span class="text-[8px] font-bold uppercase">Actualizar</span>
+      </button>
+      <button onclick="document.getElementById('modal_asset').showModal()" class="flex flex-col items-center gap-1 bg-primary/10 px-6 py-1 rounded-full text-primary">
+          <span class="text-lg">+</span><span class="text-[8px] font-bold uppercase">Operar</span>
+      </button>
+    </nav>
+  </div>
+
+  <dialog id="modal_asset" class="modal">
+    <div class="modal-box bg-slate-900 border border-white/10 p-6 rounded-3xl">
+      <h3 class="font-bold text-white uppercase italic text-sm mb-4 tracking-tighter">Nueva Operación</h3>
+      <div class="grid grid-cols-2 gap-3">
+        <select id="inp-folder" class="select select-bordered bg-slate-800 col-span-2 text-xs">
+          <option value="Acciones">Acciones</option><option value="Cedears">CEDEARs</option><option value="Bonos">Bonos</option><option value="ONs">ON's</option>
+        </select>
+        <input id="inp-ticker" type="text" class="input bg-slate-800 text-xs uppercase" placeholder="TICKER (ej: NVDA)" />
+        <input id="inp-ratio" type="number" class="input bg-slate-800 text-xs" value="1" placeholder="RATIO" title="Ratio del Cedear" />
+        <input id="inp-qty" type="number" class="input bg-slate-800 text-xs" placeholder="CANTIDAD" />
+        <input id="inp-buy" type="number" class="input bg-slate-800 text-xs" placeholder="PRECIO USD" />
+      </div>
+      <div class="flex gap-2 mt-4">
+        <button onclick="saveAsset('BUY')" class="btn btn-primary flex-1 btn-sm text-[10px]">COMPRAR</button>
+        <button onclick="saveAsset('SELL')" class="btn btn-error flex-1 btn-sm text-[10px]">VENDER</button>
+      </div>
+      <button onclick="document.getElementById('modal_asset').close()" class="btn btn-ghost btn-xs w-full mt-2 opacity-30 text-[9px] uppercase">Cerrar</button>
+    </div>
+  </dialog>
+
+  <script>
+    // CREDENCIALES INTEGRADAS - PROYECTO mi-cartera-21e65
+    const firebaseConfig = {
+      apiKey: "AIzaSyCCl7cwgZnGovzYxTwArAg5v8_DTUpHjI8",
+      authDomain: "mi-cartera-21e65.firebaseapp.com",
+      databaseURL: "https://mi-cartera-21e65-default-rtdb.firebaseio.com",
+      projectId: "mi-cartera-21e65",
+      storageBucket: "mi-cartera-21e65.firebasestorage.app",
+      messagingSenderId: "74632317534",
+      appId: "1:74632317534:web:9c8c302f6d25e81c1e02cf",
+      measurementId: "G-3MC9XYY0E6"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.database();
+    const API_KEY = "U45WIO4Y08XYRLKA";
+    let portfolio = [], cash = 0, currentUser = null;
+
+    // --- AUTENTICACIÓN ---
+    function login() {
+      const email = document.getElementById('auth-email').value;
+      const pass = document.getElementById('auth-pass').value;
+      auth.signInWithEmailAndPassword(email, pass).catch(err => {
+        document.getElementById('auth-error').innerText = "ERROR: USUARIO O CLAVE INVÁLIDA";
+      });
+    }
+
+    function register() {
+      const email = document.getElementById('auth-email').value;
+      const pass = document.getElementById('auth-pass').value;
+      if(pass.length < 6) { document.getElementById('auth-error').innerText = "MÍNIMO 6 CARACTERES"; return; }
+      auth.createUserWithEmailAndPassword(email, pass)
+        .then(() => alert("¡Cuenta creada! Ya podés ingresar."))
+        .catch(err => {
+            document.getElementById('auth-error').innerText = "ERROR AL REGISTRAR: " + err.message.toUpperCase();
+        });
+    }
+
+    function forgotPassword() {
+      const email = document.getElementById('auth-email').value;
+      if(!email) { alert("Ingresá tu email primero"); return; }
+      auth.sendPasswordResetEmail(email)
+        .then(() => alert("Mail de recuperación enviado. Revisá tu casilla."))
+        .catch(err => alert("Error: " + err.message));
+    }
+
+    auth.onAuthStateChanged(user => {
+      if(user) {
+        currentUser = user;
+        document.getElementById('login-screen').classList.add('hidden');
+        document.getElementById('app-screen').classList.remove('hidden');
+        document.getElementById('user-display').innerText = user.email;
+        loadUserData();
+      } else {
+        document.getElementById('login-screen').classList.remove('hidden');
+        document.getElementById('app-screen').classList.add('hidden');
+      }
+    });
+
+    // --- LÓGICA DE NEGOCIO ---
+    function loadUserData() {
+      db.ref(`users/${currentUser.uid}`).on('value', snap => {
+        const data = snap.val() || { portfolio: [], cash: 0 };
+        portfolio = data.portfolio || [];
+        cash = data.cash || 0;
+        document.getElementById('cash-available').value = cash.toFixed(2);
+        render(); updateUI();
+      });
+    }
+
+    function syncToFirebase() {
+      if(!currentUser) return;
+      cash = parseFloat(document.getElementById('cash-available').value) || 0;
+      db.ref(`users/${currentUser.uid}`).set({ portfolio, cash });
+    }
+
+    function saveAsset(type) {
+      const q = parseFloat(document.getElementById('inp-qty').value);
+      const b = parseFloat(document.getElementById('inp-buy').value);
+      if(!q || !b) return;
+      const ticker = document.getElementById('inp-ticker').value.toUpperCase().trim();
+      const folder = document.getElementById('inp-folder').value;
+      const ratio = parseFloat(document.getElementById('inp-ratio').value) || 1;
+      
+      if (type === 'BUY') { cash -= (q * b * 1.005); portfolio.push({ folder, ticker, qty: q, ratio, buy: b }); }
+      else { cash += (q * b * 0.995); portfolio.push({ folder, ticker, qty: -q, ratio, buy: b }); }
+      
+      syncToFirebase();
+      document.getElementById('modal_asset').close();
+    }
+
+    function getConsolidated() {
+        const groups = {};
+        portfolio.forEach(item => {
+            const key = `${item.folder}-${item.ticker}`;
+            if (!groups[key]) groups[key] = { ...item, totalCost: 0, totalQty: 0, lastPrice: 0 };
+            groups[key].totalQty += item.qty;
+            if (item.qty > 0) groups[key].totalCost += (item.qty * item.buy);
+        });
+        return Object.values(groups).filter(g => Math.abs(g.totalQty) > 0.001).map(g => ({
+            ...g, ppc: g.totalCost / g.totalQty, investedFee: g.totalCost * 1.005
+        }));
+    }
+
+    function render() {
+      const consolidated = getConsolidated();
+      const tD = document.getElementById('portfolio-body-desktop');
+      const tM = document.getElementById('portfolio-body-mobile');
+      tD.innerHTML = ''; tM.innerHTML = '';
+      
+      ["Acciones", "Cedears", "Bonos", "ONs"].forEach(f => {
+          const items = consolidated.filter(i => i.folder === f);
+          if (items.length > 0) {
+              tD.innerHTML += `<tr class="category-row"><td colspan="4" class="py-2 px-6 uppercase">${f}</td></tr>`;
+              items.forEach(item => {
+                tD.innerHTML += `<tr class="border-b border-white/5 hover:bg-white/5">
+                    <td class="pl-6 py-4 font-bold text-white">${item.ticker}</td>
+                    <td class="text-center text-slate-400">${item.totalQty.toFixed(2)} @ $${item.ppc.toFixed(2)}</td>
+                    <td id="nyse-${item.ticker}" class="text-center text-primary font-bold italic">...</td>
+                    <td class="text-right pr-6"><div id="rend-${item.ticker}" class="font-bold">...</div><div id="perc-${item.ticker}" class="text-[8px] opacity-30">-%</div></td>
+                </tr>`;
+                tM.innerHTML += `<div class="card-pro p-4 rounded-2xl border-l-4 border-primary shadow-lg">
+                    <div class="flex justify-between font-black text-white text-xs"><span>${item.ticker}</span><span id="m-rend-${item.ticker}">...</span></div>
+                    <div class="flex justify-between text-[10px] mt-3 opacity-60"><span>NYSE: <span id="m-nyse-${item.ticker}">...</span></span><span id="m-perc-${item.ticker}">-%</span></div>
+                </div>`;
+              });
+          }
+      });
+    }
+
+    async function updatePrices() {
+      const consolidated = getConsolidated();
+      for (let item of consolidated) {
+        try {
+          const res = await fetch(`https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=${item.ticker}&apikey=${API_KEY}`);
+          const data = await res.json();
+          const q = data["Global Quote"];
+          if (q && q["05. price"]) {
+            const price = parseFloat(q["05. price"]);
+            item.lastPrice = price;
+            const rend = ((( (price/item.ratio)*item.totalQty ) / item.investedFee) - 1) * 100;
+            
+            if(document.getElementById(`nyse-${item.ticker}`)) {
+              document.getElementById(`nyse-${item.ticker}`).innerText = `$${price.toFixed(2)}`;
+              const el = document.getElementById(`rend-${item.ticker}`);
+              el.innerText = `${rend >= 0 ? '▲' : '▼'}${Math.abs(rend).toFixed(1)}%`;
+              el.className = `font-bold ${rend >= 0 ? 'text-success' : 'text-error'}`;
+            }
+            if(document.getElementById(`m-nyse-${item.ticker}`)) {
+              document.getElementById(`m-nyse-${item.ticker}`).innerText = `$${price.toFixed(2)}`;
+              const mel = document.getElementById(`m-rend-${item.ticker}`);
+              mel.innerText = `${rend >= 0 ? '▲' : '▼'}${Math.abs(rend).toFixed(1)}%`;
+              mel.className = `font-bold ${rend >= 0 ? 'text-success' : 'text-error'}`;
+            }
+          }
+        } catch (e) { console.error(e); }
+        await new Promise(r => setTimeout(r, 1500));
+        updateUI();
+      }
+    }
+
+    function updateUI() {
+        const consolidated = getConsolidated();
+        let tV = 0, tI = 0;
+        consolidated.forEach(item => {
+            const cp = item.lastPrice > 0 ? (item.lastPrice / item.ratio) : item.ppc;
+            tV += (cp * item.totalQty); tI += item.investedFee;
+        });
+        const combined = tV + cash;
+        document.getElementById('total-assets').innerText = tV.toFixed(2);
+        document.getElementById('total-profit').innerText = (tV - tI).toFixed(2);
+        document.getElementById('total-profit').className = `text-sm font-mono font-bold ${(tV-tI) >= 0 ? 'text-success' : 'text-error'}`;
+        document.getElementById('total-combined').innerText = combined.toFixed(2);
+        document.getElementById('total-perc').innerText = `${tI > 0 ? (((tV-tI)/tI)*100).toFixed(2) : '0.00'}%`;
+        
+        consolidated.forEach(item => {
+            const cp = item.lastPrice > 0 ? (item.lastPrice / item.ratio) : item.ppc;
+            const p = combined > 0 ? ((cp * item.totalQty) / combined) * 100 : 0;
+            if(document.getElementById(`perc-${item.ticker}`)) document.getElementById(`perc-${item.ticker}`).innerText = `${p.toFixed(1)}% Peso`;
+            if(document.getElementById(`m-perc-${item.ticker}`)) document.getElementById(`m-perc-${item.ticker}`).innerText = `${p.toFixed(1)}%`;
+        });
+    }
+  </script>
+</body>
+</html>
